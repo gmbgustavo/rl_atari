@@ -263,4 +263,3 @@ def salvar_frame(env, nome):
 
 if __name__ == "__main__":
     main()
-

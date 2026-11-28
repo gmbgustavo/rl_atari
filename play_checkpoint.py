@@ -25,7 +25,7 @@ def main():
     modo = parser.add_mutually_exclusive_group()
     modo.add_argument("--amostrar", action="store_true", help="Amostra ações como na avaliação do treino")
     modo.add_argument("--deterministico", action="store_true", help="Usa sempre a ação mais provável")
-    parser.add_argument("--render", action="store_true", help="Abre uma janela para acompanhar o jogo")
+    parser.add_argument("--render", action="store_true", help="Abre uma janela com as cores originais do jogo")
     args = parser.parse_args()
 
     if args.checkpoint is None:

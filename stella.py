@@ -217,9 +217,7 @@ class Stella:
 
     def render(self):
         pygame = self.pygame
-        gray = self.observation()[:, :, 0]
-        rgb = np.repeat(gray[:, :, None], 3, axis=2)
-        surface = pygame.surfarray.make_surface(rgb.swapaxes(0, 1))
+        surface = pygame.surfarray.make_surface(self.rgb().swapaxes(0, 1))
         surface = pygame.transform.scale(surface, self.screen.get_size())
         self.screen.blit(surface, (0, 0))
         pygame.display.flip()
