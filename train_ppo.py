@@ -207,7 +207,7 @@ def treinar(args, env, avaliacao):
         signal.signal(signal.SIGINT, sinal_anterior)
 
 
-def main(*, capturar=False):
+def main():
     parser = argparse.ArgumentParser(description="Treina PPO e acompanha a pontuação em Space Invaders.")
     parser.add_argument("core", type=Path, help="Caminho para o core Stella (.so ou .dll)")
     parser.add_argument("rom", type=Path, help="Caminho para a ROM de Space Invaders")
@@ -237,8 +237,6 @@ def main(*, capturar=False):
 
     with criar_ambiente(args.core, args.rom) as avaliacao:
         avaliacao.reset(seed=PRIMEIRA_SEMENTE_AVALIACAO)
-        if capturar:
-            salvar_frame(avaliacao, "INICIO.png")
         fabrica = partial(ambiente_treino, args.core, args.rom)
         # O core Libretro mantém estado global; cada emulador roda em um processo.
         env = SubprocVecEnv([fabrica] * args.ambientes, start_method="spawn")
@@ -246,9 +244,6 @@ def main(*, capturar=False):
             treinar(args, env, avaliacao)
         finally:
             env.close()
-        if capturar:
-            salvar_frame(avaliacao, "FIM_TESTE.png")
-            salvar_frame(avaliacao, "frame.png")
 
 
 def salvar_frame(env, nome):
