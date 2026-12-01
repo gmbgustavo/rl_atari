@@ -1,6 +1,8 @@
 import argparse
 import csv
+import os
 import signal
+import tempfile
 from functools import partial
 from pathlib import Path
 from statistics import mean, median
@@ -23,6 +25,7 @@ from space_invaders_env import (
 SAIDA_PADRAO = Path("checkpoints/ppo_sinvaders_v2")
 SEMENTES_AVALIACAO = range(PRIMEIRA_SEMENTE_AVALIACAO, PRIMEIRA_SEMENTE_AVALIACAO + 10)
 ESCALA_RECOMPENSA = 100.0
+MAX_AVALIACOES_CSV = 1_000
 
 
 def salvar(modelo, caminho):
@@ -32,6 +35,48 @@ def salvar(modelo, caminho):
         temporario.replace(caminho)
     finally:
         temporario.unlink(missing_ok=True)
+
+
+def atualizar_csv_avaliacoes(caminho, linha=None):
+    """Adiciona uma avaliação e mantém somente as mais recentes no CSV."""
+    caminho = Path(caminho)
+    campos = None
+    linhas = []
+
+    if caminho.is_file() and caminho.stat().st_size:
+        with caminho.open("r", encoding="utf-8", newline="") as arquivo:
+            leitor = csv.DictReader(arquivo)
+            campos = leitor.fieldnames
+            linhas = list(leitor)
+
+    if linha is not None:
+        if campos is None:
+            campos = list(linha)
+        else:
+            campos = list(campos) + [campo for campo in linha if campo not in campos]
+        linhas.append(linha)
+
+    if campos is None:
+        return 0
+
+    linhas = linhas[-MAX_AVALIACOES_CSV:]
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    temporario = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=caminho.parent,
+            prefix=f".{caminho.name}.", suffix=".tmp", delete=False,
+        ) as arquivo:
+            temporario = Path(arquivo.name)
+            escritor = csv.DictWriter(arquivo, fieldnames=campos, lineterminator="\n")
+            escritor.writeheader()
+            escritor.writerows(linhas)
+        os.replace(temporario, caminho)
+    finally:
+        if temporario is not None:
+            temporario.unlink(missing_ok=True)
+
+    return len(linhas)
 
 
 def politica_ppo(modelo, *, semente, deterministica=False):
@@ -82,29 +127,31 @@ class AcompanharTreino(BaseCallback):
     def medir_partida(self, politica, seed):
         if self.interrompido:
             raise KeyboardInterrupt
-        return jogar_partida(self.env, politica, seed=seed)[0]
+        return jogar_partida(self.env, politica, seed=seed)
 
     def avaliar(self):
         passos = self.model.num_timesteps
         if passos == self.ultimo_passo:
             return
 
-        resultados = [
+        partidas = [
             self.medir_partida(politica_ppo(self.model, semente=seed), seed)
             for seed in SEMENTES_AVALIACAO
         ]
+        resultados = [pontos for pontos, _, _, _ in partidas]
+        partidas_no_limite = sum(not terminou for _, _, terminou, _ in partidas)
         media = mean(resultados)
         referencia = getattr(self.model, "referencia_avaliacao", None)
         if referencia is None:
             resultados_aleatorios = []
             for seed in SEMENTES_AVALIACAO:
                 rng = np.random.default_rng(seed)
-                pontos = self.medir_partida(
+                pontos, *_ = self.medir_partida(
                     lambda obs: rng.integers(self.env.action_space.n), seed,
                 )
                 resultados_aleatorios.append(pontos)
             tiro_fixo = [
-                self.medir_partida(lambda obs: ACAO_TIRO, seed)
+                self.medir_partida(lambda obs: ACAO_TIRO, seed)[0]
                 for seed in SEMENTES_AVALIACAO
             ]
             referencia = {
@@ -132,12 +179,7 @@ class AcompanharTreino(BaseCallback):
             "media_tiro_fixo": referencia["tiro_fixo"],
             "melhor_media": referencia["melhor"],
         }
-        cabecalho = not self.csv.exists() or self.csv.stat().st_size == 0
-        with self.csv.open("a", encoding="utf-8", newline="") as arquivo:
-            writer = csv.DictWriter(arquivo, fieldnames=list(linha))
-            if cabecalho:
-                writer.writeheader()
-            writer.writerow(linha)
+        atualizar_csv_avaliacoes(self.csv, linha)
 
         destaque = " | novo melhor" if novo_melhor else ""
         print(
@@ -147,6 +189,7 @@ class AcompanharTreino(BaseCallback):
             f"aleatório={referencia['aleatorio']:.1f} "
             f"({media - referencia['aleatorio']:+.1f} vs. aleatório) | "
             f"tiro fixo={referencia['tiro_fixo']:.1f} | "
+            f"limite de passos={partidas_no_limite}/{len(partidas)} | "
             f"melhor média={referencia['melhor']:.1f}{destaque}",
             flush=True,
         )

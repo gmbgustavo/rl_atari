@@ -51,6 +51,7 @@ def main():
     print(f"Checkpoint: {args.checkpoint} | device: {model.device} | {modo}")
 
     resultados = []
+    partidas_no_limite = 0
     try:
         with criar_ambiente(args.core, args.rom, legado=legado, render=args.render) as env:
             for episode in range(1, args.partidas + 1):
@@ -60,6 +61,7 @@ def main():
                     env, politica, seed=seed,
                 )
                 resultados.append(total)
+                partidas_no_limite += int(not terminou)
                 motivo = "game over" if terminou else "limite de passos"
                 print(
                     f"Partida {episode}: {motivo} | placar={info['score']} | "
@@ -71,7 +73,8 @@ def main():
     if resultados:
         print(
             f"{len(resultados)} partidas: média={mean(resultados):.1f} | "
-            f"mediana={median(resultados):.1f} | máximo={max(resultados):.0f}"
+            f"mediana={median(resultados):.1f} | máximo={max(resultados):.0f} | "
+            f"limite de passos={partidas_no_limite}/{len(resultados)}"
         )
 
 
