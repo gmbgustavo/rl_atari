@@ -46,10 +46,14 @@ def atualizar_csv_avaliacoes(caminho, linha=None):
     if caminho.is_file() and caminho.stat().st_size:
         with caminho.open("r", encoding="utf-8", newline="") as arquivo:
             leitor = csv.DictReader(arquivo)
-            campos = leitor.fieldnames
-            linhas = list(leitor)
+            campos = [campo for campo in (leitor.fieldnames or []) if campo != "media_aleatoria"]
+            linhas = [
+                {campo: valor for campo, valor in linha.items() if campo != "media_aleatoria"}
+                for linha in leitor
+            ]
 
     if linha is not None:
+        linha = {campo: valor for campo, valor in linha.items() if campo != "media_aleatoria"}
         if campos is None:
             campos = list(linha)
         else:
@@ -142,21 +146,16 @@ class AcompanharTreino(BaseCallback):
         partidas_no_limite = sum(not terminou for _, _, terminou, _ in partidas)
         media = mean(resultados)
         referencia = getattr(self.model, "referencia_avaliacao", None)
+        if referencia is not None:
+            # Checkpoints antigos podem conter essa comparação; descarte-a ao retomar.
+            referencia.pop("aleatorio", None)
         if referencia is None:
-            resultados_aleatorios = []
-            for seed in SEMENTES_AVALIACAO:
-                rng = np.random.default_rng(seed)
-                pontos, *_ = self.medir_partida(
-                    lambda obs: rng.integers(self.env.action_space.n), seed,
-                )
-                resultados_aleatorios.append(pontos)
             tiro_fixo = [
                 self.medir_partida(lambda obs: ACAO_TIRO, seed)[0]
                 for seed in SEMENTES_AVALIACAO
             ]
             referencia = {
                 "inicial": media,
-                "aleatorio": mean(resultados_aleatorios),
                 "tiro_fixo": mean(tiro_fixo),
             }
             self.model.referencia_avaliacao = referencia
@@ -175,7 +174,6 @@ class AcompanharTreino(BaseCallback):
             "mediana": median(resultados),
             "maximo": max(resultados),
             "media_inicial": referencia["inicial"],
-            "media_aleatoria": referencia["aleatorio"],
             "media_tiro_fixo": referencia["tiro_fixo"],
             "melhor_media": referencia["melhor"],
         }
@@ -186,8 +184,6 @@ class AcompanharTreino(BaseCallback):
             f"[avaliação | {passos:,} passos] média={media:.1f} "
             f"({media - referencia['inicial']:+.1f} vs. inicial) | "
             f"mediana={linha['mediana']:.1f} | máximo={linha['maximo']:.0f} | "
-            f"aleatório={referencia['aleatorio']:.1f} "
-            f"({media - referencia['aleatorio']:+.1f} vs. aleatório) | "
             f"tiro fixo={referencia['tiro_fixo']:.1f} | "
             f"limite de passos={partidas_no_limite}/{len(partidas)} | "
             f"melhor média={referencia['melhor']:.1f}{destaque}",
@@ -255,7 +251,7 @@ def main():
     parser.add_argument("core", type=Path, help="Caminho para o core Stella (.so ou .dll)")
     parser.add_argument("rom", type=Path, help="Caminho para a ROM de Space Invaders")
     parser.add_argument("--passos", type=int, default=500_000, help="Passos adicionais de treino")
-    parser.add_argument("--avaliar-a-cada", type=int, default=25_000, help="Passos entre avaliações")
+    parser.add_argument("--avaliar-a-cada", type=int, default=50_000, help="Passos entre avaliações")
     parser.add_argument("--ambientes", type=int, default=4, help="Emuladores de treino em paralelo")
     parser.add_argument("--threads", type=int, default=4, help="Threads de CPU para o PyTorch")
     parser.add_argument("--semente", type=int, default=105, help="Semente de um treino novo")
