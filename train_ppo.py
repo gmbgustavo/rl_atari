@@ -245,7 +245,7 @@ def treinar(args, env, avaliacao):
     finally:
         signal.signal(signal.SIGINT, sinal_anterior)
 
-
+    
 def main():
     parser = argparse.ArgumentParser(description="Treina PPO e acompanha a pontuação em Space Invaders.")
     parser.add_argument("core", type=Path, help="Caminho para o core Stella (.so ou .dll)")
